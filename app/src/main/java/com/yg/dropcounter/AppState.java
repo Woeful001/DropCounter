@@ -78,6 +78,38 @@ public final class AppState {
         sp(c).edit().putBoolean("showOngoing", on).apply();
     }
 
+    // ---------------------------------------------------------------- 存活自检
+
+    /** 服务采样时打点，用来判断后台有没有被冻结/杀掉。 */
+    public static void beat(Context c) {
+        sp(c).edit().putLong("lastBeat", System.currentTimeMillis()).apply();
+    }
+
+    public static long lastBeat(Context c) {
+        return sp(c).getLong("lastBeat", 0L);
+    }
+
+    /** 记录一次"被系统清理后自动重启"。 */
+    public static void noteRestart(Context c) {
+        SharedPreferences.Editor ed = sp(c).edit();
+        ed.putInt("restartCount", sp(c).getInt("restartCount", 0) + 1);
+        ed.putLong("lastRestartAt", System.currentTimeMillis());
+        ed.apply();
+    }
+
+    public static int restartCount(Context c) {
+        return sp(c).getInt("restartCount", 0);
+    }
+
+    /** 后台启动前台服务被系统拒绝的次数（Android 12+ 的 FGS 限制）。 */
+    public static void noteStartFailure(Context c) {
+        sp(c).edit().putInt("startFailures", sp(c).getInt("startFailures", 0) + 1).apply();
+    }
+
+    public static int startFailureCount(Context c) {
+        return sp(c).getInt("startFailures", 0);
+    }
+
     /** 把一次检测结果转成可持久化的 JSON。 */
     public static JSONObject event(DropDetector.FallEvent e, boolean simulated) {
         JSONObject o = new JSONObject();

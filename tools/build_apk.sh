@@ -11,8 +11,8 @@ ANDROID_JAR="$SDK/plat/android-35/android.jar"
 cd "$PROJ"
 
 PKG="com.yg.dropcounter"
-VERSION_NAME="1.4"
-VERSION_CODE="5"
+VERSION_NAME="1.5"
+VERSION_CODE="6"
 OUT="dist"
 APK="$OUT/DropCounter-$VERSION_NAME.apk"
 

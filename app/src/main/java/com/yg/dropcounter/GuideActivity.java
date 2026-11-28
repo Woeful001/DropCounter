@@ -63,6 +63,32 @@ public class GuideActivity extends Activity {
         sub.setPadding(0, dp(8), 0, dp(4));
         box.addView(sub);
 
+        // 0. 后台自检
+        boolean alive = DetectService.isRunning();
+        long beat = AppState.lastBeat(this);
+        String beatText;
+        if (beat <= 0) {
+            beatText = "还没有采样记录";
+        } else {
+            long sec = Math.max(0, (System.currentTimeMillis() - beat) / 1000);
+            beatText = sec < 90 ? (sec + " 秒前") : (sec / 60 + " 分钟前");
+        }
+        addItem("后台自检", alive,
+                "服务状态：" + (alive ? "运行中 ✓" : "已停止 ✗")
+                        + "\n上次采样：" + beatText
+                        + "\n被系统清理后自动重启：" + AppState.restartCount(this) + " 次"
+                        + "\n后台启动被拒：" + AppState.startFailureCount(this)
+                        + " 次（大于 0 说明缺悬浮窗权限或电池白名单）",
+                alive ? "刷新状态" : "立即恢复监听", new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        AppState.setMonitoring(GuideActivity.this, true);
+                        boolean ok = DetectService.start(GuideActivity.this);
+                        toast(ok ? "已请求启动" : "系统拒绝了后台启动，请先授予悬浮窗/电池白名单");
+                        rebuild();
+                    }
+                });
+
         // 1. 通知
         boolean notifOk = Build.VERSION.SDK_INT < 33
                 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)

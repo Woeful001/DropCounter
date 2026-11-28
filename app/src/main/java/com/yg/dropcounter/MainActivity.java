@@ -147,7 +147,7 @@ public class MainActivity extends Activity implements SensorEventListener, UiBri
                 AppState.setShowOngoing(MainActivity.this, isChecked);
                 DetectService.reloadConfig(MainActivity.this);
                 Toast.makeText(MainActivity.this,
-                        isChecked ? "常驻通知已恢复" : "常驻通知已隐藏（服务照常运行）",
+                        isChecked ? "常驻通知已恢复" : "常驻通知已隐藏；个别系统会更积极清理没有通知的后台",
                         Toast.LENGTH_SHORT).show();
                 ui.postDelayed(new Runnable() {
                     @Override
@@ -222,6 +222,26 @@ public class MainActivity extends Activity implements SensorEventListener, UiBri
                 return true;
             }
         });
+
+        // 状态行点击：监听从后台被系统清掉时，一键恢复
+        tvStatus.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!AppState.monitoring(MainActivity.this)) return;
+                if (DetectService.isRunning()) return;
+                AppState.setMonitoring(MainActivity.this, true);
+                boolean ok = DetectService.start(MainActivity.this);
+                Toast.makeText(MainActivity.this,
+                        ok ? "已请求恢复监听" : "系统拒绝了后台启动，请先在指引页放行悬浮窗/电池",
+                        Toast.LENGTH_LONG).show();
+                ui.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        refresh();
+                    }
+                }, 500);
+            }
+        });
     }
 
     // ---------------------------------------------------------------- 状态刷新
@@ -247,7 +267,7 @@ public class MainActivity extends Activity implements SensorEventListener, UiBri
             tvStatus.setText("监听中 · " + modeName + " · 加速度计 50Hz"
                     + (AppState.showOngoing(this) ? "" : " · 通知已隐藏"));
         } else {
-            tvStatus.setText("启动中…（若一直这样，去权限指引里放行后台）");
+            tvStatus.setText("监听已停止（点这里恢复）");
         }
 
         tvModeHint.setText(mode == AppState.MODE_CONFIRM
@@ -416,6 +436,10 @@ public class MainActivity extends Activity implements SensorEventListener, UiBri
     protected void onResume() {
         super.onResume();
         UiBridge.setSink(this);
+        // 从后台回来时自愈：服务被系统清掉就顺手拉起来
+        if (AppState.monitoring(this) && !DetectService.isRunning()) {
+            DetectService.start(this);
+        }
         preview.setListener(new DropDetector.Listener() {
             @Override
             public void onFall(DropDetector.FallEvent event) {
