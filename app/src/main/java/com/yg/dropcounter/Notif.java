@@ -75,6 +75,19 @@ public final class Notif {
     public static Notification ongoing(Context c) {
         String channel = AppState.showOngoing(c) ? CH_ONGOING : CH_ONGOING_HIDDEN;
         Notification.Builder b = builder(c, channel);
+        if (!AppState.showOngoing(c)) {
+            // 隐藏通道：内容尽量短、静默、锁屏不显示，减少部分 ROM 强制展示时的存在感
+            b.setSmallIcon(R.drawable.ic_stat_drop)
+                    .setContentTitle("摔机计数器运行中")
+                    .setContentText("后台监听")
+                    .setContentIntent(openApp(c))
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .setShowWhen(false)
+                    .setPriority(Notification.PRIORITY_MIN)
+                    .setVisibility(Notification.VISIBILITY_SECRET);
+            return b.build();
+        }
         b.setSmallIcon(R.drawable.ic_stat_drop)
                 .setContentTitle("摔机计数：" + AppState.count(c) + " 次")
                 .setContentText(subtitle(c))
@@ -87,9 +100,10 @@ public final class Notif {
         return b.build();
     }
 
-    /** 刷新常驻通知；服务没在跑就不硬发，避免留下孤儿通知。 */
+    /** 刷新常驻通知；服务没在跑、或用户选择隐藏时都不发，避免在通知栏反复闪现。 */
     public static void updateOngoing(Context c) {
         if (!DetectService.isRunning()) return;
+        if (!AppState.showOngoing(c)) return;
         NotificationManager m = nm(c);
         if (m == null) return;
         try {
@@ -154,5 +168,30 @@ public final class Notif {
     public static void cancelOngoing(Context c) {
         NotificationManager m = nm(c);
         if (m != null) m.cancel(ID_ONGOING);
+    }
+
+    public static final int ID_REVIVE = 3001;
+
+    /** 后台被清理且自动重启失败时，弹一条"点一下恢复"的通知，避免静默失效。 */
+    public static void showRevive(Context c) {
+        ensureChannels(c);
+        NotificationManager m = nm(c);
+        if (m == null) return;
+        Intent i = new Intent(c, MainActivity.class)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent pi = PendingIntent.getActivity(c, ID_REVIVE, i,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b = builder(c, CH_ALERT);
+        b.setSmallIcon(R.drawable.ic_stat_drop)
+                .setContentTitle("摔落监听已停止")
+                .setContentText("系统清理了后台，点一下恢复监听")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setCategory(Notification.CATEGORY_ERROR);
+        try {
+            m.notify(ID_REVIVE, b.build());
+        } catch (Exception ignore) {
+        }
     }
 }

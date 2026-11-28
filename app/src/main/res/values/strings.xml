@@ -2,5 +2,6 @@
 <resources>
     <string name="app_name">摔机计数器</string>
     <string name="repo_url">https://github.com/Woeful001/DropCounter</string>
-    <string name="repo_label">开源项目：github.com/Woeful001/DropCounter</string>
+    <string name="repo_title">开源项目</string>
+    <string name="repo_link">github.com/Woeful001/DropCounter</string>
 </resources>

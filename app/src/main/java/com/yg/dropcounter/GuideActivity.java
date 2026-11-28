@@ -63,6 +63,38 @@ public class GuideActivity extends Activity {
         sub.setPadding(0, dp(8), 0, dp(4));
         box.addView(sub);
 
+        // 0. 后台自检
+        boolean alive = DetectService.isRunning();
+        long beat = AppState.lastBeat(this);
+        String beatText;
+        if (beat <= 0) {
+            beatText = "还没有采样记录";
+        } else {
+            long sec = Math.max(0, (System.currentTimeMillis() - beat) / 1000);
+            beatText = sec < 90 ? (sec + " 秒前") : (sec / 60 + " 分钟前");
+        }
+        addItem("后台自检", alive,
+                "服务状态：" + (alive ? "运行中 ✓" : "已停止 ✗")
+                        + "\n上次采样：" + beatText
+                        + "\n被系统清理后自动重启：" + AppState.restartCount(this) + " 次"
+                        + (AppState.lastRestartSource(this).length() > 0
+                        ? "（最近一次：" + sourceLabel(AppState.lastRestartSource(this)) + "）" : "")
+                        + "\n后台启动被拒：" + AppState.startFailureCount(this)
+                        + " 次（大于 0 说明缺悬浮窗权限或电池白名单）"
+                        + "\n采样中断：" + AppState.gapCount(this) + " 次"
+                        + (AppState.lastGapMs(this) > 0
+                        ? "（最近一次停了 " + (AppState.lastGapMs(this) / 1000) + " 秒）" : "")
+                        + "\n锁屏持续采样：" + (AppState.keepAwake(this) ? "开" : "关（息屏可能漏记）"),
+                alive ? "刷新状态" : "立即恢复监听", new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        AppState.setMonitoring(GuideActivity.this, true);
+                        boolean ok = DetectService.start(GuideActivity.this);
+                        toast(ok ? "已请求启动" : "系统拒绝了后台启动，请先授予悬浮窗/电池白名单");
+                        rebuild();
+                    }
+                });
+
         // 1. 通知
         boolean notifOk = Build.VERSION.SDK_INT < 33
                 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -133,6 +165,8 @@ public class GuideActivity extends Activity {
         addItem("6. 状态栏常驻通知（可隐藏）", true,
                 "本应用是前台服务，系统要求必须挂一条通知。关掉开关后通知走 IMPORTANCE_NONE 通道，"
                         + "通知栏里看不到，但服务照常跑、计数照常记。"
+                        + "\nAndroid 14 规定前台服务必须有一条通知，系统层面无法彻底移除，隐藏只是尽量让它不出现；"
+                        + "个别 ROM 仍会强制显示一小条。"
                         + "\n如果发现计数老是中断，把通知打开。",
                 showNotif ? "当前：显示中，点此隐藏" : "当前：已隐藏，点此显示",
                 new View.OnClickListener() {
@@ -163,7 +197,7 @@ public class GuideActivity extends Activity {
         box.addView(tips, lp);
 
         TextView repo = new TextView(this);
-        repo.setText("开源项目：" + getString(R.string.repo_url));
+        repo.setText(getString(R.string.repo_title) + "：" + getString(R.string.repo_link));
         repo.setTextSize(12f);
         repo.setTextColor(0xFF2F6FED);
         repo.setPadding(0, dp(12), 0, dp(8));
@@ -222,6 +256,14 @@ public class GuideActivity extends Activity {
         b.setTextColor(ok ? 0xFF3A4655 : Color.WHITE);
         card.addView(b, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    private String sourceLabel(String src) {
+        if ("job".equals(src)) return "系统任务调度";
+        if ("watchdog".equals(src)) return "巡检闹钟";
+        if ("alarm".equals(src)) return "划掉后即时重启";
+        if ("boot".equals(src)) return "开机自启";
+        return src;
     }
 
     private boolean isIgnoringBattery() {

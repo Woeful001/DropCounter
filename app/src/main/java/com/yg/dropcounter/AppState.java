@@ -78,6 +78,73 @@ public final class AppState {
         sp(c).edit().putBoolean("showOngoing", on).apply();
     }
 
+    /** 锁屏后是否维持 CPU 唤醒：非唤醒型加速度计在 CPU 挂起后不再回调，会漏记。 */
+    public static boolean keepAwake(Context c) {
+        return sp(c).getBoolean("keepAwake", true);
+    }
+
+    public static void setKeepAwake(Context c, boolean on) {
+        sp(c).edit().putBoolean("keepAwake", on).apply();
+    }
+
+    // ---------------------------------------------------------------- 存活自检
+
+    /** 服务采样时打点，用来判断后台有没有被冻结/杀掉。 */
+    public static void beat(Context c) {
+        sp(c).edit().putLong("lastBeat", System.currentTimeMillis()).apply();
+    }
+
+    public static long lastBeat(Context c) {
+        return sp(c).getLong("lastBeat", 0L);
+    }
+
+    /** 记录一次"被系统清理后自动重启"。 */
+    public static void noteRestart(Context c) {
+        noteRestart(c, "");
+    }
+
+    public static void noteRestart(Context c, String source) {
+        SharedPreferences.Editor ed = sp(c).edit();
+        ed.putInt("restartCount", sp(c).getInt("restartCount", 0) + 1);
+        ed.putLong("lastRestartAt", System.currentTimeMillis());
+        if (source != null && source.length() > 0) ed.putString("lastRestartSource", source);
+        ed.apply();
+    }
+
+    public static String lastRestartSource(Context c) {
+        return sp(c).getString("lastRestartSource", "");
+    }
+
+    public static int restartCount(Context c) {
+        return sp(c).getInt("restartCount", 0);
+    }
+
+    /** 后台启动前台服务被系统拒绝的次数（Android 12+ 的 FGS 限制）。 */
+    public static void noteStartFailure(Context c) {
+        sp(c).edit().putInt("startFailures", sp(c).getInt("startFailures", 0) + 1).apply();
+    }
+
+    public static int startFailureCount(Context c) {
+        return sp(c).getInt("startFailures", 0);
+    }
+
+    /** 采样中断：心跳间隔超过 90 秒说明中间被冻结/挂起过，记一次。 */
+    public static void noteGap(Context c, long gapMs) {
+        SharedPreferences.Editor ed = sp(c).edit();
+        ed.putInt("gapCount", sp(c).getInt("gapCount", 0) + 1);
+        ed.putLong("lastGapMs", gapMs);
+        ed.putLong("lastGapAt", System.currentTimeMillis());
+        ed.apply();
+    }
+
+    public static int gapCount(Context c) {
+        return sp(c).getInt("gapCount", 0);
+    }
+
+    public static long lastGapMs(Context c) {
+        return sp(c).getLong("lastGapMs", 0L);
+    }
+
     /** 把一次检测结果转成可持久化的 JSON。 */
     public static JSONObject event(DropDetector.FallEvent e, boolean simulated) {
         JSONObject o = new JSONObject();

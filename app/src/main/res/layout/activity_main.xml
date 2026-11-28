@@ -256,6 +256,14 @@
                 android:text="硬撞击也算（无自由落体，易误报）"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp" />
+
+            <CheckBox
+                android:id="@+id/cbKeepAwake"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="锁屏时也持续采样（保证装口袋里也能记，耗电增加）"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
         </LinearLayout>
 
         <!-- 实时 -->
@@ -417,13 +425,22 @@
             android:textSize="11.5sp" />
 
         <TextView
-            android:id="@+id/tvRepo"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/repo_title"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/tvRepo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:layout_marginBottom="14dp"
-            android:autoLink="web"
-            android:linksClickable="true"
-            android:text="@string/repo_label"
+            android:background="?android:attr/selectableItemBackground"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:text="@string/repo_link"
             android:textColor="@color/accent"
             android:textSize="12sp" />
     </LinearLayout>

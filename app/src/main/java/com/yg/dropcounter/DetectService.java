@@ -16,6 +16,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -48,6 +49,7 @@ public class DetectService extends Service implements SensorEventListener {
     private long sampleCount = 0;
     private long firstSampleAt = 0;
     private volatile long simUntil = 0;
+    private PowerManager.WakeLock wakeLock;
 
     public static boolean isRunning() {
         return running;
@@ -57,12 +59,18 @@ public class DetectService extends Service implements SensorEventListener {
         return hz;
     }
 
-    public static void start(Context ctx) {
+    /** @return true 表示系统接受了启动请求；false 表示被 Android 12+ 的后台启动限制拒了。 */
+    public static boolean start(Context ctx) {
         Intent i = new Intent(ctx, DetectService.class).setAction(ACTION_START);
         try {
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
             else ctx.startService(i);
-        } catch (Exception ignore) {
+            return true;
+        } catch (Exception e) {
+            // 典型是 ForegroundServiceStartNotAllowedException：没给悬浮窗/电池白名单时的后台启动
+            AppState.noteStartFailure(ctx);
+            Notif.showRevive(ctx);
+            return false;
         }
     }
 
@@ -112,6 +120,36 @@ public class DetectService extends Service implements SensorEventListener {
 
         startAsForeground();
         scheduleWatchdog(this);
+        GuardJobService.schedule(this);
+        applyWakeLock();
+    }
+
+    /**
+     * 非唤醒型加速度计在 CPU 挂起（息屏待机）后就不再回调，所以要靠 PARTIAL_WAKE_LOCK 把 CPU 撑住。
+     * 代价是耗电，因此做成可关的开关（AppState.keepAwake）。
+     */
+    private void applyWakeLock() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm == null) return;
+            if (AppState.keepAwake(this)) {
+                if (wakeLock == null) {
+                    wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dropcounter:sensor");
+                    wakeLock.setReferenceCounted(false);
+                }
+                if (!wakeLock.isHeld()) wakeLock.acquire();
+            } else if (wakeLock != null && wakeLock.isHeld()) {
+                wakeLock.release();
+            }
+        } catch (Exception ignore) {
+        }
+    }
+
+    private void releaseWakeLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        } catch (Exception ignore) {
+        }
     }
 
     private Handler sensorHandler() {
@@ -213,6 +251,7 @@ public class DetectService extends Service implements SensorEventListener {
             registerSensors();
             // 重新走一次 startForeground：切换"显示/隐藏常驻通知"时要换通知通道
             startAsForeground();
+            applyWakeLock();
             Notif.updateOngoing(this);
             return START_STICKY;
         }
@@ -272,6 +311,15 @@ public class DetectService extends Service implements SensorEventListener {
             if (sampleCount % 50 == 0 && now > firstSampleAt) {
                 hz = sampleCount * 1000f / (now - firstSampleAt);
             }
+            if (sampleCount % 500 == 0) {
+                AppState.beat(this);   // 心跳：约每 10 秒一次，用于判断后台是否还活着
+            }
+            // 心跳断档 > 90 秒：说明中间 CPU 被挂起或进程被冻结，记一次采样中断
+            long beat = AppState.lastBeat(this);
+            if (beat > 0 && System.currentTimeMillis() - beat > 90_000L) {
+                AppState.noteGap(this, System.currentTimeMillis() - beat);
+                AppState.beat(this);   // 立刻刷新心跳，避免同一次中断被重复计数
+            }
             DropDetector d = detector;
             if (d != null) d.onAccel(t, ax, ay, az);
         } else if (type == Sensor.TYPE_GYROSCOPE) {
@@ -288,6 +336,8 @@ public class DetectService extends Service implements SensorEventListener {
 
     private static final int REQ_WATCHDOG = 7101;
     private static final int REQ_RESTART = 7102;
+    private static final int REQ_RESTART2 = 7103;
+    private static final int REQ_RESTART3 = 7104;
 
     private static PendingIntent alarmIntent(Context c, String action, int req) {
         Intent i = new Intent(c, RestartReceiver.class).setAction(action);
@@ -300,9 +350,10 @@ public class DetectService extends Service implements SensorEventListener {
         try {
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
-            long interval = 15L * 60 * 1000;
-            am.setInexactRepeating(AlarmManager.RTC_WAKEUP,
-                    System.currentTimeMillis() + interval, interval,
+            long interval = 10L * 60 * 1000;
+            // 一次性链式闹钟：触发后由 RestartReceiver 续订下一次，比 setInexactRepeating 更准时
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,
+                    System.currentTimeMillis() + interval,
                     alarmIntent(c, RestartReceiver.ACTION_WATCHDOG, REQ_WATCHDOG));
         } catch (Exception ignore) {
         }
@@ -314,18 +365,31 @@ public class DetectService extends Service implements SensorEventListener {
             if (am == null) return;
             am.cancel(alarmIntent(c, RestartReceiver.ACTION_WATCHDOG, REQ_WATCHDOG));
             am.cancel(alarmIntent(c, RestartReceiver.ACTION_RESTART, REQ_RESTART));
+            am.cancel(alarmIntent(c, RestartReceiver.ACTION_RESTART, REQ_RESTART2));
+            am.cancel(alarmIntent(c, RestartReceiver.ACTION_RESTART, REQ_RESTART3));
         } catch (Exception ignore) {
         }
     }
 
     /** delayMs 后尝试把服务拉回来；用于"从最近任务划掉"之后的兜底。 */
     public static void scheduleRestart(Context c, long delayMs) {
+        scheduleRestartAt(c, delayMs, REQ_RESTART);
+    }
+
+    /** 连补三次（+1s / +20s / +2min）：ROM 偶尔会吃掉其中某一次闹钟。 */
+    public static void scheduleRestartChain(Context c) {
+        scheduleRestartAt(c, 1000L, REQ_RESTART);
+        scheduleRestartAt(c, 20000L, REQ_RESTART2);
+        scheduleRestartAt(c, 120000L, REQ_RESTART3);
+    }
+
+    private static void scheduleRestartAt(Context c, long delayMs, int req) {
         try {
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,
                     System.currentTimeMillis() + delayMs,
-                    alarmIntent(c, RestartReceiver.ACTION_RESTART, REQ_RESTART));
+                    alarmIntent(c, RestartReceiver.ACTION_RESTART, req));
         } catch (Exception ignore) {
         }
     }
@@ -335,7 +399,12 @@ public class DetectService extends Service implements SensorEventListener {
     public void onTaskRemoved(Intent rootIntent) {
         super.onTaskRemoved(rootIntent);
         if (AppState.monitoring(this)) {
-            scheduleRestart(this, 800);
+            // 服务此刻还活着（stopWithTask=false），先重新确认前台状态，再补三层重启闹钟
+            try {
+                startForegroundService(new Intent(this, DetectService.class).setAction(ACTION_RELOAD));
+            } catch (Exception ignore) {
+            }
+            scheduleRestartChain(this);
             scheduleWatchdog(this);
         }
     }
@@ -345,12 +414,15 @@ public class DetectService extends Service implements SensorEventListener {
         running = false;
         hz = 0f;
         if (AppState.monitoring(this)) {
-            // 被系统杀掉/划掉：留一个重启闹钟
-            scheduleRestart(this, 1500);
+            // 被系统杀掉/划掉：留三级重启闹钟
+            scheduleRestartChain(this);
             scheduleWatchdog(this);
+            GuardJobService.schedule(this);
         } else {
             cancelWatchdog(this);
+            GuardJobService.cancel(this);
         }
+        releaseWakeLock();
         try {
             if (sensorManager != null) sensorManager.unregisterListener(this);
         } catch (Exception ignore) {

@@ -10,8 +10,8 @@ android {
         applicationId = "com.yg.dropcounter"
         minSdk = 24
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 9
+        versionName = "1.8"
     }
 
     buildTypes {
