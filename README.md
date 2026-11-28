@@ -1,6 +1,7 @@
 # 摔机计数器（DropCounter）
 
 > 开源地址：<https://github.com/Woeful001/DropCounter>
+> 下载安装包：<https://github.com/Woeful001/DropCounter/releases/latest>
 
 用手机的加速度计判断"手机是不是摔了"，自动累计次数。两种模式：
 
