@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">摔机计数器</string>
+    <string name="repo_url">https://github.com/Woeful001/DropCounter</string>
+    <string name="repo_label">开源项目：github.com/Woeful001/DropCounter</string>
+</resources>

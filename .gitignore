@@ -1,0 +1,22 @@
+# 编译工具链（约 405MB，可用 tools/fetch_sdk.sh 重新获取）
+.sdk/
+
+# 构建中间产物
+build/
+out/
+.gradle/
+local.properties
+*.iml
+.idea/
+
+# 构建产物
+dist/
+
+# 签名文件：绝不入库，各构建者自己生成
+*.jks
+*.keystore
+*.p12
+
+# 系统垃圾
+.DS_Store
+Thumbs.db
