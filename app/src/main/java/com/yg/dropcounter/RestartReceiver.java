@@ -21,9 +21,7 @@ public class RestartReceiver extends BroadcastReceiver {
             return;
         }
         if (!DetectService.isRunning()) {
-            if (DetectService.start(context)) {
-                AppState.noteRestart(context);
-            }
+            DetectService.start(context);
         }
         // 每次被唤醒都续订下一次巡检
         DetectService.scheduleWatchdog(context);

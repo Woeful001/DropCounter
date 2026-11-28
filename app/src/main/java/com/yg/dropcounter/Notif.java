@@ -155,29 +155,4 @@ public final class Notif {
         NotificationManager m = nm(c);
         if (m != null) m.cancel(ID_ONGOING);
     }
-
-    public static final int ID_REVIVE = 3001;
-
-    /** 后台被清理且自动重启失败时，弹一条"点一下恢复"的通知，避免静默失效。 */
-    public static void showRevive(Context c) {
-        ensureChannels(c);
-        NotificationManager m = nm(c);
-        if (m == null) return;
-        Intent i = new Intent(c, MainActivity.class)
-                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent pi = PendingIntent.getActivity(c, ID_REVIVE, i,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder b = builder(c, CH_ALERT);
-        b.setSmallIcon(R.drawable.ic_stat_drop)
-                .setContentTitle("摔落监听已停止")
-                .setContentText("系统清理了后台，点一下恢复监听")
-                .setContentIntent(pi)
-                .setAutoCancel(true)
-                .setPriority(Notification.PRIORITY_HIGH)
-                .setCategory(Notification.CATEGORY_ERROR);
-        try {
-            m.notify(ID_REVIVE, b.build());
-        } catch (Exception ignore) {
-        }
-    }
 }

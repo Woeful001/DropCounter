@@ -57,18 +57,12 @@ public class DetectService extends Service implements SensorEventListener {
         return hz;
     }
 
-    /** @return true 表示系统接受了启动请求；false 表示被 Android 12+ 的后台启动限制拒了。 */
-    public static boolean start(Context ctx) {
+    public static void start(Context ctx) {
         Intent i = new Intent(ctx, DetectService.class).setAction(ACTION_START);
         try {
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
             else ctx.startService(i);
-            return true;
-        } catch (Exception e) {
-            // 典型是 ForegroundServiceStartNotAllowedException：没给悬浮窗/电池白名单时的后台启动
-            AppState.noteStartFailure(ctx);
-            Notif.showRevive(ctx);
-            return false;
+        } catch (Exception ignore) {
         }
     }
 
@@ -278,9 +272,6 @@ public class DetectService extends Service implements SensorEventListener {
             if (sampleCount % 50 == 0 && now > firstSampleAt) {
                 hz = sampleCount * 1000f / (now - firstSampleAt);
             }
-            if (sampleCount % 500 == 0) {
-                AppState.beat(this);   // 心跳：约每 10 秒一次，用于判断后台是否还活着
-            }
             DropDetector d = detector;
             if (d != null) d.onAccel(t, ax, ay, az);
         } else if (type == Sensor.TYPE_GYROSCOPE) {
@@ -309,10 +300,9 @@ public class DetectService extends Service implements SensorEventListener {
         try {
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
-            long interval = 10L * 60 * 1000;
-            // 一次性链式闹钟：触发后由 RestartReceiver 续订下一次，比 setInexactRepeating 更准时
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,
-                    System.currentTimeMillis() + interval,
+            long interval = 15L * 60 * 1000;
+            am.setInexactRepeating(AlarmManager.RTC_WAKEUP,
+                    System.currentTimeMillis() + interval, interval,
                     alarmIntent(c, RestartReceiver.ACTION_WATCHDOG, REQ_WATCHDOG));
         } catch (Exception ignore) {
         }
@@ -345,11 +335,6 @@ public class DetectService extends Service implements SensorEventListener {
     public void onTaskRemoved(Intent rootIntent) {
         super.onTaskRemoved(rootIntent);
         if (AppState.monitoring(this)) {
-            // 服务此刻还活着（stopWithTask=false），先把前台状态重新确认一遍，再补闹钟
-            try {
-                startService(new Intent(this, DetectService.class).setAction(ACTION_RELOAD));
-            } catch (Exception ignore) {
-            }
             scheduleRestart(this, 800);
             scheduleWatchdog(this);
         }
